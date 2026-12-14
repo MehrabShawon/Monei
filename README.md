@@ -1,7 +1,7 @@
-# Xpense Clone
+# Xpense
 
 A personal expense-manager Android app (Flutter), built as a full clone of the
-original Xpense app's design with extra features: default account,
+original app's design with extra features: default account,
 quick description chips, persistent reorder, monthly Statistics, and
 flawless import of the original app's `.isar` backup files.
 Package: `com.shawon.xpense` (installs alongside the original).
