@@ -1,0 +1,134 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'voice_entry.dart';
+import 'pages_accounts.dart';
+import 'pages_home.dart';
+import 'pages_settings.dart';
+import 'state.dart';
+import 'icons.dart';
+import 'widgets.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await XFonts.loadSaved();
+  runApp(const XpenseApp());
+}
+
+ThemeData xTheme(Brightness b) {
+  final dark = b == Brightness.dark;
+  final cs = dark
+      ? ColorScheme.dark(
+          primary: XColors.periwinkle, onPrimary: XColors.onPeriwinkle,
+          secondary: XColors.deepBlue, onSecondary: Colors.white,
+          surface: Colors.black, onSurface: Colors.white,
+          surfaceContainer: XColors.cardGrey,
+          surfaceContainerHigh: XColors.cardGrey,
+          surfaceContainerHighest: XColors.cardGrey,
+          outline: XColors.inputBorder, error: const Color(0xFFFF8A80))
+      : ColorScheme.light(
+          primary: XColors.lightCardBlue, onPrimary: Colors.white,
+          secondary: XColors.lightFab, onSecondary: XColors.onPeriwinkle,
+          surface: Colors.white, onSurface: const Color(0xFF0C1B38),
+          surfaceContainer: const Color(0xFFF0F2F8),
+          outline: const Color(0xFFB9C4DC));
+  return ThemeData(useMaterial3: true, colorScheme: cs, fontFamily: XFonts.base,
+    scaffoldBackgroundColor: dark ? Colors.black : Colors.white,
+    appBarTheme: AppBarTheme(
+      backgroundColor: dark ? Colors.black : Colors.white,
+      foregroundColor: dark ? Colors.white : XColors.headerNavy,
+      elevation: 0, scrolledUnderElevation: 0, centerTitle: false,
+      titleTextStyle: TextStyle(fontFamily: XFonts.heading, fontFamilyFallback: [XFonts.base], fontSize: 18, fontWeight: FontWeight.w500,
+          color: dark ? XColors.labelBlue : XColors.headerNavy)),
+    bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: dark ? const Color(0xFF0A0F1E) : Colors.white),
+    dialogTheme: DialogThemeData(
+        backgroundColor: dark ? const Color(0xFF0A0F1E) : Colors.white),
+    snackBarTheme: const SnackBarThemeData(backgroundColor: XColors.headerNavy,
+        contentTextStyle: TextStyle(color: Colors.white)),
+    chipTheme: ChipThemeData(
+      backgroundColor: dark ? XColors.iconCircle : const Color(0xFFDCE6FF),
+      labelStyle: TextStyle(color: dark ? XColors.periwinkle : XColors.onPeriwinkle),
+      side: BorderSide.none, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))),
+    dividerColor: dark ? const Color(0xFF2A2E3A) : const Color(0xFFD5DBEA),
+  );
+}
+
+
+class XpenseApp extends StatefulWidget {
+  const XpenseApp({super.key});
+  @override State<XpenseApp> createState() => _XpenseAppState();
+}
+class _XpenseAppState extends State<XpenseApp> {
+  final state = AppState();
+  bool _precached = false;
+  @override void initState() { super.initState(); state.init(); }
+  @override Widget build(BuildContext context) {
+    return AnimatedBuilder(animation: Listenable.merge([state, XFonts.rev]), builder: (context, _) {
+      if (state.loaded && !_precached) {
+        _precached = true;
+        precacheSvgIcons([
+          for (final c in state.categories) c.icon,
+          for (final a in state.accounts) a.icon,
+          'wallet', 'profile-circle',
+        ]);
+      }
+      final themeName = state.user?.theme ?? 'system';
+      return MaterialApp(title: 'Xpense', debugShowCheckedModeBanner: false,
+        theme: xTheme(Brightness.light), darkTheme: xTheme(Brightness.dark),
+        themeMode: themeName == 'light' ? ThemeMode.light
+            : themeName == 'dark' ? ThemeMode.dark : ThemeMode.system,
+        home: !state.loaded
+            ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+            : state.needsSetup ? OnboardingPage(state) : HomeShell(state));
+    });
+  }
+}
+
+class HomeShell extends StatefulWidget {
+  final AppState state; const HomeShell(this.state, {super.key});
+  @override State<HomeShell> createState() => _HomeShellState();
+}
+class _HomeShellState extends State<HomeShell> {
+  int index = 0;
+  static const _widgetChannel = MethodChannel('com.shawon.xpense/widget');
+  @override void initState() {
+    super.initState();
+    _widgetChannel.setMethodCallHandler((call) async {
+      if (call.method == 'openVoice' && mounted) {
+        startVoiceEntry(context, widget.state);
+      }
+    });
+    _widgetChannel.invokeMethod<bool>('initialVoice').then((v) {
+      if (v == true && mounted) startVoiceEntry(context, widget.state);
+    }).catchError((_) => null);
+  }
+  @override Widget build(BuildContext context) {
+    final s = widget.state;
+    // Bottom nav (Shawon Dec 14: budget tab removed):
+    // home, statistics, accounts, settings
+    final pages = [DashboardPage(s), ReportsPage(s), AccountsPage(s), SettingsPage(s)];
+    // Nav icons (Shawon Dec 14 v1.0.3): Home/Statistics restored to the
+    // original simple outline house / bar-chart look (the SVG home/chart
+    // glyphs changed them); Accounts uses wallet.svg instead of bank.
+    final icons = <Widget Function(Color)>[
+      (c) => Icon(Icons.home_outlined, size: 24, color: c),
+      (c) => Icon(Icons.bar_chart, size: 24, color: c),
+      (c) => XIcon('wallet', size: 24, color: c),
+      (c) => XIcon('profile-circle', size: 24, color: c),
+    ];
+    final dark = xDark(context);
+    return Scaffold(
+      body: AnimatedBuilder(animation: s, builder: (_, __) => pages[index]),
+      bottomNavigationBar: Container(
+        color: dark ? Colors.black : Colors.white,
+        padding: EdgeInsets.only(bottom: MediaQuery.of(context).padding.bottom),
+        child: SizedBox(height: 50, child: Row(children: [
+          for (int i = 0; i < icons.length; i++)
+            Expanded(child: InkWell(onTap: () => setState(() => index = i),
+              child: Center(child: icons[i](index == i
+                  ? (dark ? XColors.periwinkle : XColors.deepBlue)
+                  : XColors.navInactive)))),
+        ]))),
+    );
+  }
+}
