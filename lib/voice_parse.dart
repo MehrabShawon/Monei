@@ -26,6 +26,7 @@ class VoiceParse {
   final String? categoryName;
   final String? accountName;
   final String description;
+  final DateTime? dateTime;
   const VoiceParse({
     required this.raw,
     required this.amount,
@@ -33,6 +34,7 @@ class VoiceParse {
     required this.categoryName,
     required this.accountName,
     required this.description,
+    this.dateTime,
   });
   @override
   String toString() =>
@@ -704,4 +706,44 @@ VoiceParse parseVoice(
     accountName: accountName,
     description: description,
   );
+}
+
+
+/// Relative date/time from spoken Bangla/English (v1.0.18).
+/// "ajke shokale 10 tay" -> today 10:00, "gotokal rate" -> yesterday 21:00.
+DateTime? parseRelativeDateTime(String text, {DateTime? now}) {
+  final t = ' ${text.toLowerCase()} ';
+  final n = now ?? DateTime.now();
+  int? dayOffset;
+  if (RegExp(r'\b(ajke|aajke|aj|today)\b').hasMatch(t)) dayOffset = 0;
+  if (RegExp(r'\b(gotokal|goto kal|gotokale|yesterday)\b').hasMatch(t)) dayOffset = -1;
+  if (RegExp(r'\b(agamikal|agami kal|tomorrow)\b').hasMatch(t)) dayOffset = 1;
+  int? hour, minute = 0;
+  final m = RegExp(r'(\d{1,2})(?::(\d{2}))?\s*(am|pm|tay|ta|টায়|টা)?\b').allMatches(t);
+  for (final x in m) {
+    final h = int.parse(x.group(1)!);
+    final suf = x.group(3);
+    if (suf != null || x.group(2) != null) {
+      if (h >= 1 && h <= 12) { hour = h; minute = int.tryParse(x.group(2) ?? '0') ?? 0;
+        if (suf == 'pm' && hour < 12) hour += 12;
+        if (suf == 'am' && hour == 12) hour = 0;
+      }
+      break;
+    }
+  }
+  final morning = RegExp(r'\b(shokale|shokal|sokale|morning)\b').hasMatch(t);
+  final noon = RegExp(r'\b(dupure|dupur|noon|afternoon)\b').hasMatch(t);
+  final evening = RegExp(r'\b(bikale|bikal|shondhay|evening)\b').hasMatch(t);
+  final night = RegExp(r'\b(rate|raate|ratre|night)\b').hasMatch(t);
+  if (hour != null) {
+    if ((evening || night || noon) && hour < 12) hour += 12;
+    if (morning && hour == 12) hour = 0;
+  } else if (morning) { hour = 9; }
+  else if (noon) { hour = 13; }
+  else if (evening) { hour = 17; }
+  else if (night) { hour = 21; }
+  if (dayOffset == null && hour == null) return null;
+  final d = DateTime(n.year, n.month, n.day + (dayOffset ?? 0),
+      hour ?? n.hour, hour == null ? n.minute : minute!);
+  return d;
 }

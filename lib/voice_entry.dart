@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
+import 'models.dart';
 import 'pages_transactions.dart';
 import 'state.dart';
 import 'voice_parse.dart';
@@ -41,20 +42,35 @@ VoiceApiConfig voiceApiConfig(AppState s) {
   );
 }
 
-String _prompt(AppState s) =>
-    'You convert a spoken expense/income note (Bangla, English, or mixed) '
-    'into JSON. Reply with ONLY this JSON object, no markdown: '
-    '{"transcript":"what was said, in English","description":"short title in English",'
-    '"amount":number or null,"type":"expense" or "income",'
-    '"category":"exact name from list or null","account":"exact name from list or null"}. '
+String _prompt(AppState s) {
+  final now = DateTime.now().toUtc().add(const Duration(hours: 6));
+  final iso = now.toIso8601String().substring(0, 16);
+  return 'You convert a spoken expense/income note (Bangla, English, or mixed) '
+    'into JSON. Current date/time in Asia/Dhaka: $iso. '
+    'The speaker may mention MULTIPLE separate transactions in one note; '
+    'return one entry per transaction, never merge them. '
+    'Reply with ONLY this JSON object, no markdown: '
+    '{"transcript":"what was said, in English","entries":[{'
+    '"description":"short title in English","amount":number or null,'
+    '"type":"expense" or "income",'
+    '"category":"exact name from list or null",'
+    '"account":"exact name from list or null",'
+    '"datetime":"ISO 8601 local datetime or null"}]}. '
+    'Resolve spoken dates/times against the current date/time: '
+    'ajke/today, gotokal/yesterday, agamikal/tomorrow, shokale=morning, '
+    'dupure=midday, bikale=afternoon/evening, rate=night, '
+    '"shokale 10 tay"=today 10:00, "gotokal rate"=yesterday night. '
+    'If no date/time is spoken, datetime is null. '
     'Expense categories: ${s.categories.where((c) => c.type == 'expense').map((c) => c.name).join(', ')}. '
     'Income categories: ${s.categories.where((c) => c.type == 'income').map((c) => c.name).join(', ')}. '
     'Accounts: ${s.accounts.map((a) => a.name).join(', ')}. '
     'Amounts may be spoken in Bangla words (ponchash=50, eksho=100, hajar=1000, lakh=100000). '
-    'Default type expense. Description is just the item, e.g. Rickshaw, Lunch, Bazaar.';
+    'Default type expense. Description is just the item, e.g. Rickshaw, Biryani, Tea. '
+    'Money received from someone (e.g. mother sent 1000) is income.';
+}
 
-VoiceParse _toParse(Map<String, dynamic> j, AppState s) {
-  final transcript = (j['transcript'] ?? '').toString();
+VoiceParse _toParse(Map<String, dynamic> j, AppState s, [String? transcriptIn]) {
+  final transcript = transcriptIn ?? (j['transcript'] ?? '').toString();
   // Fallback parser fills anything the model missed.
   final fb = parseVoice(transcript,
       categories: [for (final c in s.categories) VoiceCategory(c.name, c.type)],
@@ -68,7 +84,19 @@ VoiceParse _toParse(Map<String, dynamic> j, AppState s) {
     accountName: (j['account'] as String?) ?? fb.accountName,
     description: ((j['description'] as String?)?.trim().isNotEmpty ?? false)
         ? (j['description'] as String).trim() : fb.description,
+    dateTime: DateTime.tryParse((j['datetime'] ?? '').toString()) ??
+        parseRelativeDateTime(transcript),
   );
+}
+
+List<VoiceParse> voiceParsesFromJson(Map<String, dynamic> j, AppState s) {
+  final transcript = (j['transcript'] ?? '').toString();
+  final entries = j['entries'];
+  if (entries is List && entries.isNotEmpty) {
+    return [for (final e in entries)
+      if (e is Map) _toParse(Map<String, dynamic>.from(e), s, transcript)];
+  }
+  return [_toParse(j, s, transcript)];
 }
 
 Map<String, dynamic> _extractJson(String text) {
@@ -96,7 +124,7 @@ Future<String> _postJson(Uri uri, Map<String, String> headers, Object body) asyn
   }
 }
 
-Future<VoiceParse> transcribeWithApi(AppState s, File audio) async {
+Future<List<VoiceParse>> transcribeWithApi(AppState s, File audio) async {
   final cfg = voiceApiConfig(s);
   if (!cfg.ready) throw 'No API key set. Add one in Settings > Voice API.';
   final bytes = await audio.readAsBytes();
@@ -112,7 +140,7 @@ Future<VoiceParse> transcribeWithApi(AppState s, File audio) async {
     );
     final j = jsonDecode(text) as Map<String, dynamic>;
     final parts = (((j['candidates'] as List).first as Map)['content'] as Map)['parts'] as List;
-    return _toParse(_extractJson((parts.first as Map)['text'].toString()), s);
+    return voiceParsesFromJson(_extractJson((parts.first as Map)['text'].toString()), s);
   }
   // OpenAI-compatible: Whisper transcription, then chat parse.
   final base = cfg.baseUrl.replaceAll(RegExp(r'/$'), '');
@@ -149,7 +177,7 @@ Future<VoiceParse> transcribeWithApi(AppState s, File audio) async {
   final content = (((j['choices'] as List).first as Map)['message'] as Map)['content'].toString();
   final parsed = _extractJson(content);
   parsed['transcript'] ??= transcript;
-  return _toParse(parsed, s);
+  return voiceParsesFromJson(parsed, s);
 }
 
 Future<String> testVoiceApi(AppState s) async {
@@ -184,12 +212,14 @@ Future<void> startVoiceEntry(BuildContext context, AppState state) async {
     }
     return;
   }
-  final parse = await showModalBottomSheet<VoiceParse>(
+  final parses = await showModalBottomSheet<List<VoiceParse>>(
     context: context, isScrollControlled: true,
     builder: (_) => _RecordSheet(state));
-  if (parse != null && context.mounted) {
+  if (parses != null && parses.isNotEmpty && context.mounted) {
     Navigator.push(context, MaterialPageRoute(
-        builder: (_) => AddTransactionPage(state, voice: parse)));
+        builder: (_) => parses.length == 1
+            ? AddTransactionPage(state, voice: parses.first)
+            : VoiceMultiConfirmPage(state, parses)));
   }
 }
 
@@ -224,8 +254,8 @@ class _RecordSheetState extends State<_RecordSheet> {
       setState(() { recording = false; busy = true; });
       try {
         await _recChannel.invokeMethod('stop');
-        final parse = await transcribeWithApi(widget.state, File(path!));
-        if (mounted) Navigator.pop(context, parse);
+        final parses = await transcribeWithApi(widget.state, File(path!));
+        if (mounted) Navigator.pop(context, parses);
       } catch (e) {
         if (mounted) setState(() { busy = false; error = '$e'; });
       }
@@ -244,7 +274,7 @@ class _RecordSheetState extends State<_RecordSheet> {
       Text(busy ? 'Asking AI…' : recording ? 'Listening… $seconds s' : 'Tap mic and speak',
           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
       const SizedBox(height: 8),
-      Text('Bangla or English, e.g. "rickshaw pachash taka" or "lunch 120 taka". '
+      Text('Bangla or English, one or many: "rickshaw 50, biryani 30, cha 20 taka". '
           'You check everything before saving.',
           textAlign: TextAlign.center,
           style: TextStyle(color: xMuted(context), height: 1.4)),
@@ -295,7 +325,7 @@ class _VoiceApiPageState extends State<VoiceApiPage> {
     await p?.setString('voice_api_key', keyC.text.trim());
     await p?.setString('voice_api_base', baseC.text.trim());
     await p?.setString('voice_api_model', modelC.text.trim());
-    widget.state.notifyListeners();
+    widget.state.refresh();
   }
 
   void _provider(String v) => setState(() {
@@ -352,5 +382,135 @@ class _VoiceApiPageState extends State<VoiceApiPage> {
           if (mounted) setState(() => testing = false);
         }
       }, child: Text(testing ? 'Testing…' : 'Test connection')),
+    ]));
+}
+
+/// Multiple voice entries (v1.0.18): each editable/removable, Save all.
+class VoiceMultiConfirmPage extends StatefulWidget {
+  final AppState state;
+  final List<VoiceParse> parses;
+  const VoiceMultiConfirmPage(this.state, this.parses, {super.key});
+  @override State<VoiceMultiConfirmPage> createState() => _MultiState();
+}
+
+class _Draft {
+  final descC = TextEditingController();
+  final amountC = TextEditingController();
+  String type;
+  Category? category;
+  Account? account;
+  DateTime date;
+  _Draft(this.type, this.date);
+}
+
+class _MultiState extends State<VoiceMultiConfirmPage> {
+  final List<_Draft> drafts = [];
+  @override void initState() {
+    super.initState();
+    for (final v in widget.parses) {
+      final d = _Draft(v.type, v.dateTime ?? DateTime.now());
+      d.descC.text = v.description;
+      if (v.amount != null) {
+        d.amountC.text = v.amount == v.amount!.roundToDouble()
+            ? v.amount!.toInt().toString() : v.amount.toString();
+      }
+      for (final c in widget.state.categories) {
+        if (c.name == v.categoryName && c.type == v.type) d.category = c;
+      }
+      d.account = widget.state.defaultAccount ??
+          (widget.state.accounts.isNotEmpty ? widget.state.accounts.first : null);
+      for (final a in widget.state.accounts) {
+        if (a.name == v.accountName) d.account = a;
+      }
+      drafts.add(d);
+    }
+  }
+
+  void _saveAll() {
+    for (final d in drafts) {
+      final amt = double.tryParse(d.amountC.text.trim());
+      if (amt == null || amt <= 0 || d.account == null || d.category == null) {
+        snack(context, 'Check every entry: amount, category and account needed');
+        return;
+      }
+    }
+    for (final d in drafts) {
+      final t = Transaction()
+        ..description = d.descC.text.trim().isEmpty
+            ? d.category!.name : d.descC.text.trim()
+        ..amount = double.parse(d.amountC.text.trim())
+        ..type = d.type
+        ..creationDate = d.date;
+      widget.state.saveTransaction(t, account: d.account, category: d.category);
+    }
+    Navigator.pop(context);
+  }
+
+  @override Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text('Confirm ${drafts.length} entries')),
+    body: ListView(padding: const EdgeInsets.fromLTRB(18, 10, 18, 24), children: [
+      Text('Heard: “${widget.parses.first.raw}”\n'
+          'Each entry is separate. Edit or remove any, then Save all.',
+          style: TextStyle(fontSize: 13.5, height: 1.4, color: xMuted(context))),
+      const SizedBox(height: 16),
+      for (int i = 0; i < drafts.length; i++) ...[
+        Card(child: Padding(padding: const EdgeInsets.all(14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: SegmentedPill(
+                  options: const [('income', 'Income'), ('expense', 'Expense')],
+                  selected: drafts[i].type,
+                  onChanged: (v) => setState(() {
+                        drafts[i].type = v; drafts[i].category = null; }))),
+              IconButton(icon: const Icon(Icons.delete_outline),
+                  onPressed: () => setState(() => drafts.removeAt(i))),
+            ]),
+            const SizedBox(height: 12),
+            AppTextField(controller: drafts[i].descC, label: 'Description'),
+            AppTextField(controller: drafts[i].amountC, label: 'Amount',
+                keyboard: const TextInputType.numberWithOptions(decimal: true)),
+            SelectorField(label: 'Category', value: drafts[i].category?.name,
+                hint: 'Select a category',
+                onTap: () async {
+                  final c = await selectCategoryModal(
+                      context, widget.state, drafts[i].type);
+                  if (c != null) setState(() => drafts[i].category = c);
+                }),
+            SelectorField(label: 'Account', value: drafts[i].account?.name,
+                hint: 'Select an account',
+                onTap: () async {
+                  final a = await selectAccountModal(context, widget.state,
+                      selectedId: drafts[i].account?.id);
+                  if (a != null) setState(() => drafts[i].account = a);
+                }),
+            Row(children: [
+              Expanded(child: SelectorField(label: 'Date',
+                  value: '${drafts[i].date.day}-${drafts[i].date.month}-${drafts[i].date.year}', hint: 'Select date',
+                  onTap: () async {
+                    final d = await showDatePicker(context: context,
+                        initialDate: drafts[i].date,
+                        firstDate: DateTime(2000), lastDate: DateTime(2100));
+                    if (d != null) setState(() => drafts[i].date = DateTime(
+                        d.year, d.month, d.day,
+                        drafts[i].date.hour, drafts[i].date.minute));
+                  })),
+              const SizedBox(width: 14),
+              Expanded(child: SelectorField(label: 'Time',
+                  value: timeLabel(drafts[i].date), hint: 'Select time',
+                  onTap: () async {
+                    final tm = await showTimePicker(context: context,
+                        initialTime: TimeOfDay.fromDateTime(drafts[i].date));
+                    if (tm != null) setState(() => drafts[i].date = DateTime(
+                        drafts[i].date.year, drafts[i].date.month,
+                        drafts[i].date.day, tm.hour, tm.minute));
+                  })),
+            ]),
+          ]))),
+        const SizedBox(height: 14),
+      ],
+      if (drafts.isEmpty)
+        const Padding(padding: EdgeInsets.all(24),
+            child: Text('All entries removed.', textAlign: TextAlign.center)),
+      FormButton('Save all (${drafts.length})', drafts.isEmpty ? () {} : _saveAll),
     ]));
 }

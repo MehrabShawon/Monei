@@ -13,20 +13,20 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var recorder: MediaRecorder? = null
-    private var pendingVoice = false
+    private var pendingAction: String? = null
     private var widgetChannel: MethodChannel? = null
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.getBooleanExtra("open_voice", false)) {
-            widgetChannel?.invokeMethod("openVoice", null)
+        intent.getStringExtra("widget_action")?.let {
+            widgetChannel?.invokeMethod("openAction", it)
         }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        pendingVoice = intent?.getBooleanExtra("open_voice", false) == true
+        pendingAction = intent?.getStringExtra("widget_action")
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
             "com.shawon.xpense/auto_backup").setMethodCallHandler { call, result ->
             when (call.method) {
@@ -40,7 +40,7 @@ class MainActivity : FlutterActivity() {
             "com.shawon.xpense/widget")
         widgetChannel!!.setMethodCallHandler { call, result ->
             when (call.method) {
-                "initialVoice" -> { result.success(pendingVoice); pendingVoice = false }
+                "initialAction" -> { result.success(pendingAction); pendingAction = null }
                 "update" -> {
                     val mgr = AppWidgetManager.getInstance(this)
                     val ids = mgr.getAppWidgetIds(

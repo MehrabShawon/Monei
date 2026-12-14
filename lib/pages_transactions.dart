@@ -300,7 +300,10 @@ class AddTransactionPage extends StatefulWidget {
   final Transaction? existing;
   /// Voice-entry draft (v1.0.8): prefilled for review, never auto-saved.
   final VoiceParse? voice;
-  const AddTransactionPage(this.state, {super.key, this.existing, this.voice});
+  final String? presetType, presetDescription, presetCategory;
+  const AddTransactionPage(this.state,
+      {super.key, this.existing, this.voice,
+       this.presetType, this.presetDescription, this.presetCategory});
   @override
   State<AddTransactionPage> createState() => _AddTxState();
 }
@@ -331,8 +334,16 @@ class _AddTxState extends State<AddTransactionPage> {
           (widget.state.accounts.isNotEmpty
               ? widget.state.accounts.first
               : null);
+      if (widget.presetType != null) type = widget.presetType!;
+      if (widget.presetDescription != null) descC.text = widget.presetDescription!;
+      if (widget.presetCategory != null) {
+        for (final c in widget.state.categories) {
+          if (c.name == widget.presetCategory && c.type == type) category = c;
+        }
+      }
       final v = widget.voice;
       if (v != null) {
+        if (v.dateTime != null) date = v.dateTime!;
         type = v.type;
         descC.text = v.description;
         if (v.amount != null) {

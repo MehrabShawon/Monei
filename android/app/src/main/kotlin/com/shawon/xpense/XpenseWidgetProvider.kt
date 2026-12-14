@@ -13,21 +13,29 @@ class XpenseWidgetProvider : AppWidgetProvider() {
     }
     companion object {
         fun updateAll(context: Context, mgr: AppWidgetManager, ids: IntArray) {
-            val prefs = context.getSharedPreferences(
-                "FlutterSharedPreferences", Context.MODE_PRIVATE)
-            val balance = prefs.getString("flutter.widget_balance", "Tk 0") ?: "Tk 0"
+            // No balance on the widget (v1.0.18): functional buttons only.
+            val buttons = listOf(
+                R.id.widget_mic to "voice",
+                R.id.widget_add_expense to "expense",
+                R.id.widget_add_income to "income",
+                R.id.widget_food to "food",
+                R.id.widget_rickshaw to "rickshaw",
+            )
             for (id in ids) {
                 val views = RemoteViews(context.packageName, R.layout.widget_xpense)
-                views.setTextViewText(R.id.widget_balance, balance)
-                val intent = Intent(context, MainActivity::class.java).apply {
-                    putExtra("open_voice", true)
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                for ((index, pair) in buttons.withIndex()) {
+                    val intent = Intent(context, MainActivity::class.java).apply {
+                        putExtra("widget_action", pair.second)
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    }
+                    val pi = PendingIntent.getActivity(
+                        context, id * 10 + index, intent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or
+                            PendingIntent.FLAG_IMMUTABLE)
+                    views.setOnClickPendingIntent(pair.first, pi)
                 }
-                val pi = PendingIntent.getActivity(context, id, intent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-                views.setOnClickPendingIntent(R.id.widget_mic, pi)
-                views.setOnClickPendingIntent(R.id.widget_root, pi)
                 mgr.updateAppWidget(id, views)
             }
         }

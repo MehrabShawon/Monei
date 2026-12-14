@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'voice_entry.dart';
 import 'pages_accounts.dart';
 import 'pages_home.dart';
+import 'pages_transactions.dart';
 import 'pages_settings.dart';
 import 'state.dart';
 import 'icons.dart';
@@ -94,13 +95,35 @@ class _HomeShellState extends State<HomeShell> {
   @override void initState() {
     super.initState();
     _widgetChannel.setMethodCallHandler((call) async {
-      if (call.method == 'openVoice' && mounted) {
-        startVoiceEntry(context, widget.state);
+      if (call.method == 'openAction' && mounted) {
+        _widgetAction(call.arguments as String?);
       }
     });
-    _widgetChannel.invokeMethod<bool>('initialVoice').then((v) {
-      if (v == true && mounted) startVoiceEntry(context, widget.state);
+    _widgetChannel.invokeMethod<String>('initialAction').then((v) {
+      if (v != null && mounted) _widgetAction(v);
     }).catchError((_) => null);
+  }
+  void _widgetAction(String? action) {
+    final s = widget.state;
+    switch (action) {
+      case 'voice':
+        startVoiceEntry(context, s);
+      case 'expense':
+        Navigator.push(context, MaterialPageRoute(
+            builder: (_) => AddTransactionPage(s, presetType: 'expense')));
+      case 'income':
+        Navigator.push(context, MaterialPageRoute(
+            builder: (_) => AddTransactionPage(s, presetType: 'income')));
+      case 'food':
+        Navigator.push(context, MaterialPageRoute(
+            builder: (_) => AddTransactionPage(s, presetType: 'expense',
+                presetDescription: 'Food', presetCategory: 'Food')));
+      case 'rickshaw':
+        Navigator.push(context, MaterialPageRoute(
+            builder: (_) => AddTransactionPage(s, presetType: 'expense',
+                presetDescription: 'Rickshaw',
+                presetCategory: 'Transportation')));
+    }
   }
   @override Widget build(BuildContext context) {
     final s = widget.state;

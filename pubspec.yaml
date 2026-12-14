@@ -1,7 +1,7 @@
 name: xpense_clone
 description: "Xpense clone for Shawon"
 publish_to: 'none'
-version: 1.0.17+18
+version: 1.0.19+20
 environment:
   sdk: ^3.5.0
 dependencies:

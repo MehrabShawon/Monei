@@ -182,3 +182,11 @@ Every modification gets a new version: bump `version:` in
   Launcher icon glyph centered in all densities + adaptive icon.
 - v1.0.17 — API voice entry (Gemini / OpenAI-compatible, Settings >
   Voice API), home-screen widget with balance + mic, audit fixes.
+
+
+## v1.0.18
+- Widget: balance removed; mic, Add expense/income, Food/Rickshaw buttons.
+- Voice API: date/time from speech (Bangla/English), multiple entries in one recording with Save-all confirm.
+
+## v1.0.19
+- Widget visual redesign (card layout, vector mic/category icons).

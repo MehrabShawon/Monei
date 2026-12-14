@@ -98,22 +98,7 @@ class DescriptionChip {
 }
 
 class AppState extends ChangeNotifier {
-  static const _widgetChannel = MethodChannel('com.shawon.xpense/widget');
-  String _lastWidgetBalance = '';
-  @override
-  void notifyListeners() {
-    super.notifyListeners();
-    // Keep home-screen widget balance fresh (v1.0.17).
-    if (loaded && prefs != null) {
-      final b = balancesHidden ? '••••' : money(totalBalance);
-      if (b != _lastWidgetBalance) {
-        _lastWidgetBalance = b;
-        prefs!.setString('widget_balance', b);
-        _widgetChannel.invokeMethod('update').catchError((_) => null);
-      }
-    }
-  }
-
+  void refresh() => notifyListeners();
   Isar? isar;
   List<Account> accounts = [];
   List<Category> categories = [];

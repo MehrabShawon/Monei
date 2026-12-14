@@ -849,3 +849,11 @@ errors/warnings. Novoice only.
   Balance synced on every state change.
 - Audit fixes: edit amount no longer "24.0"; transfer-leg edit to
   Transfer blocked with guidance (delete + re-add).
+
+
+## v1.0.18
+- Widget: balance removed; mic, Add expense/income, Food/Rickshaw buttons.
+- Voice API: date/time from speech (Bangla/English), multiple entries in one recording with Save-all confirm.
+
+## v1.0.19
+- Widget redesign: navy 24dp card, periwinkle circular mic with vector icon (no emoji), rounded-rectangle Add expense/income buttons (no stretched ovals), Food/Rickshaw chips with category vector icons.
