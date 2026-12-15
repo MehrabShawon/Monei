@@ -74,9 +74,7 @@ class SettingsPage extends StatelessWidget {
           onTap: () => Navigator.push(context,
               MaterialPageRoute(builder: (_) => ChipsSettingsPage(state)))),
       row('Voice API', Icons.mic_outlined,
-          subtitle: voiceApiConfig(state).ready
-              ? '${voiceApiConfig(state).provider == 'gemini' ? 'Gemini' : 'OpenAI-compatible'} · ${voiceApiConfig(state).model}'
-              : 'Add an API key for AI voice entry',
+          subtitle: voiceProfilesSummary(state),
           onTap: () => Navigator.push(context,
               MaterialPageRoute(builder: (_) => VoiceApiPage(state)))),
       row('Backup & restore', 'cloud-change', onTap: () => Navigator.push(context,

@@ -18,28 +18,150 @@ import 'widgets.dart';
 const bool voiceEnabled = true;
 const _recChannel = MethodChannel('com.shawon.xpense/voice');
 
-class VoiceApiConfig {
-  final String provider; // 'gemini' | 'openai'
-  final String apiKey;
-  final String baseUrl;
-  final String model;
-  const VoiceApiConfig(this.provider, this.apiKey, this.baseUrl, this.model);
+
+/// One API profile (v1.0.20). Profiles are tried in list order;
+/// quota/auth/server/network failures auto-switch to the next.
+class VoiceApiProfile {
+  String id, name, provider, apiKey, baseUrl, model;
+  VoiceApiProfile({required this.id, required this.name, required this.provider,
+      this.apiKey = '', required this.baseUrl, required this.model});
   bool get ready => apiKey.trim().isNotEmpty;
+  String get providerLabel => voiceProviderPresets[provider]?.label ?? provider;
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'provider': provider,
+      'apiKey': apiKey, 'baseUrl': baseUrl, 'model': model};
+  factory VoiceApiProfile.fromJson(Map<String, dynamic> j) => VoiceApiProfile(
+      id: (j['id'] ?? '').toString(), name: (j['name'] ?? 'API').toString(),
+      provider: (j['provider'] ?? 'custom').toString(),
+      apiKey: (j['apiKey'] ?? '').toString(),
+      baseUrl: (j['baseUrl'] ?? '').toString(),
+      model: (j['model'] ?? '').toString());
 }
 
-VoiceApiConfig voiceApiConfig(AppState s) {
+class VoiceProviderPreset {
+  final String label, baseUrl, model, note;
+  const VoiceProviderPreset(this.label, this.baseUrl, this.model, this.note);
+}
+
+const voiceProviderPresets = <String, VoiceProviderPreset>{
+  'gemini': VoiceProviderPreset('Gemini',
+      'https://generativelanguage.googleapis.com/v1beta', 'gemini-2.5-flash',
+      'Audio built in. Best for Bangla.'),
+  'openai': VoiceProviderPreset('OpenAI', 'https://api.openai.com/v1',
+      'gpt-4o-mini', 'Whisper transcription + chat parse. Paid.'),
+  'grok': VoiceProviderPreset('Grok / xAI', 'https://api.x.ai/v1',
+      'grok-4-fast', 'Tries transcription endpoint; if audio is unsupported it auto-switches.'),
+  'openrouter': VoiceProviderPreset('OpenRouter',
+      'https://openrouter.ai/api/v1', 'google/gemini-2.5-flash',
+      'Pick an audio-capable model; audio goes with the chat request.'),
+  'custom': VoiceProviderPreset('Custom (OpenAI-compatible)', '',
+      '', 'Any OpenAI-compatible base URL, e.g. Clever Creator or a proxy.'),
+};
+
+VoiceApiProfile newVoiceProfile(String provider) {
+  final preset = voiceProviderPresets[provider]!;
+  return VoiceApiProfile(
+      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      name: preset.label, provider: provider,
+      baseUrl: preset.baseUrl, model: preset.model);
+}
+
+/// Loads profiles; migrates the v1.0.17-19 single config to profile 1.
+List<VoiceApiProfile> loadVoiceProfiles(AppState s) {
   final p = s.prefs;
-  final provider = p?.getString('voice_api_provider') ?? 'gemini';
-  return VoiceApiConfig(
-    provider,
-    p?.getString('voice_api_key') ?? '',
-    p?.getString('voice_api_base') ??
-        (provider == 'gemini'
-            ? 'https://generativelanguage.googleapis.com/v1beta'
-            : 'https://api.openai.com/v1'),
-    p?.getString('voice_api_model') ??
-        (provider == 'gemini' ? 'gemini-2.5-flash' : 'gpt-4o-mini'),
-  );
+  final raw = p?.getString('voice_api_profiles');
+  if (raw != null && raw.isNotEmpty) {
+    try {
+      final list = jsonDecode(raw) as List;
+      final out = [for (final e in list)
+        if (e is Map) VoiceApiProfile.fromJson(Map<String, dynamic>.from(e))];
+      if (out.isNotEmpty) return out;
+    } catch (_) {}
+  }
+  final oldKey = p?.getString('voice_api_key') ?? '';
+  final oldProvider = p?.getString('voice_api_provider');
+  if (oldKey.isNotEmpty || oldProvider != null) {
+    final provider = oldProvider == 'openai' ? 'openai' : 'gemini';
+    final prof = newVoiceProfile(provider)
+      ..apiKey = oldKey
+      ..baseUrl = p?.getString('voice_api_base') ?? newVoiceProfile(provider).baseUrl
+      ..model = p?.getString('voice_api_model') ?? newVoiceProfile(provider).model;
+    saveVoiceProfiles(s, [prof]);
+    return [prof];
+  }
+  return [newVoiceProfile('gemini')];
+}
+
+Future<void> saveVoiceProfiles(AppState s, List<VoiceApiProfile> profiles) async {
+  await s.prefs?.setString('voice_api_profiles',
+      jsonEncode([for (final e in profiles) e.toJson()]));
+  s.refresh();
+}
+
+bool voiceApiReady(AppState s) => loadVoiceProfiles(s).any((e) => e.ready);
+
+String voiceProfilesSummary(AppState s) {
+  final ready = loadVoiceProfiles(s).where((e) => e.ready).toList();
+  if (ready.isEmpty) return 'Add API keys for AI voice entry';
+  if (ready.length == 1) return '${ready.first.name} · ${ready.first.model}';
+  return '${ready.length} APIs · auto-switch · ${ready.map((e) => e.name).join(' → ')}';
+}
+
+class VoiceApiException implements Exception {
+  final int? status;
+  final String message;
+  VoiceApiException(this.message, [this.status]);
+  @override String toString() => message;
+}
+
+/// Failures worth switching profile for: quota, auth, server, network.
+bool isFailoverError(Object e) {
+  if (e is VoiceApiException) {
+    final st = e.status;
+    if (st == 401 || st == 403 || st == 404 || st == 408 || st == 429 ||
+        (st != null && st >= 500)) return true;
+  }
+  final m = e.toString().toLowerCase();
+  return m.contains('429') || m.contains('quota') || m.contains('rate limit') ||
+      m.contains('401') || m.contains('403') || m.contains('socket') ||
+      m.contains('timeout') || m.contains('timed out') ||
+      m.contains('connection') || m.contains('network') ||
+      m.contains('api error 5') || m.contains('transcription error') ||
+      m.contains('not json') || m.contains('unsupported') ||
+      m.contains('audio');
+}
+
+typedef VoiceAttempt = Future<List<VoiceParse>> Function(VoiceApiProfile profile);
+
+/// Tries ready profiles in order. [onStatus] reports switching so the
+/// UI can show which API is being used. Only fails when all fail.
+Future<(List<VoiceParse>, VoiceApiProfile)> transcribeWithFailover(
+    List<VoiceApiProfile> profiles, VoiceAttempt attempt,
+    {void Function(String)? onStatus}) async {
+  final ready = profiles.where((e) => e.ready).toList();
+  if (ready.isEmpty) {
+    throw VoiceApiException('No API key set. Add one in Settings > Voice API.');
+  }
+  final errors = <String>[];
+  for (int i = 0; i < ready.length; i++) {
+    final prof = ready[i];
+    onStatus?.call(i == 0
+        ? 'Asking ${prof.name}…'
+        : 'Switching to ${prof.name}…');
+    try {
+      final r = await attempt(prof);
+      if (r.isNotEmpty) return (r, prof);
+      errors.add('${prof.name}: empty reply');
+    } catch (e) {
+      errors.add('${prof.name}: $e');
+      if (!isFailoverError(e) && i == ready.length - 1) break;
+      if (!isFailoverError(e)) {
+        // Still try the next profile: a different provider may accept it.
+        continue;
+      }
+    }
+  }
+  throw VoiceApiException(
+      'All ${ready.length} API${ready.length == 1 ? '' : 's'} failed.\n${errors.join('\n')}');
 }
 
 String _prompt(AppState s) {
@@ -116,7 +238,7 @@ Future<String> _postJson(Uri uri, Map<String, String> headers, Object body) asyn
     final resp = await req.close().timeout(const Duration(seconds: 60));
     final text = await resp.transform(utf8.decoder).join();
     if (resp.statusCode >= 300) {
-      throw 'API error ${resp.statusCode}: ${text.length > 300 ? text.substring(0, 300) : text}';
+      throw VoiceApiException('API error ${resp.statusCode}: ${text.length > 300 ? text.substring(0, 300) : text}', resp.statusCode);
     }
     return text;
   } finally {
@@ -124,12 +246,12 @@ Future<String> _postJson(Uri uri, Map<String, String> headers, Object body) asyn
   }
 }
 
-Future<List<VoiceParse>> transcribeWithApi(AppState s, File audio) async {
-  final cfg = voiceApiConfig(s);
-  if (!cfg.ready) throw 'No API key set. Add one in Settings > Voice API.';
+
+Future<List<VoiceParse>> transcribeWithProfile(
+    AppState s, File audio, VoiceApiProfile cfg) async {
   final bytes = await audio.readAsBytes();
+  final base = cfg.baseUrl.replaceAll(RegExp(r'/$'), '');
   if (cfg.provider == 'gemini') {
-    final base = cfg.baseUrl.replaceAll(RegExp(r'/$'), '');
     final text = await _postJson(
       Uri.parse('$base/models/${cfg.model}:generateContent'),
       {'x-goog-api-key': cfg.apiKey},
@@ -142,8 +264,24 @@ Future<List<VoiceParse>> transcribeWithApi(AppState s, File audio) async {
     final parts = (((j['candidates'] as List).first as Map)['content'] as Map)['parts'] as List;
     return voiceParsesFromJson(_extractJson((parts.first as Map)['text'].toString()), s);
   }
-  // OpenAI-compatible: Whisper transcription, then chat parse.
-  final base = cfg.baseUrl.replaceAll(RegExp(r'/$'), '');
+  if (cfg.provider == 'openrouter') {
+    // Audio goes inline with chat; needs an audio-capable model.
+    final text = await _postJson(
+      Uri.parse('$base/chat/completions'),
+      {'Authorization': 'Bearer ${cfg.apiKey}'},
+      {'model': cfg.model, 'messages': [
+        {'role': 'user', 'content': [
+          {'type': 'text', 'text': _prompt(s)},
+          {'type': 'input_audio', 'input_audio': {
+            'data': base64Encode(bytes), 'format': 'm4a'}},
+        ]},
+      ]},
+    );
+    final j = jsonDecode(text) as Map<String, dynamic>;
+    final content = (((j['choices'] as List).first as Map)['message'] as Map)['content'].toString();
+    return voiceParsesFromJson(_extractJson(content), s);
+  }
+  // OpenAI / Grok / custom: transcription endpoint, then chat parse.
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
   String transcript;
   try {
@@ -160,7 +298,11 @@ Future<List<VoiceParse>> transcribeWithApi(AppState s, File audio) async {
     req.write('\r\n--$boundary--\r\n');
     final resp = await req.close().timeout(const Duration(seconds: 60));
     final text = await resp.transform(utf8.decoder).join();
-    if (resp.statusCode >= 300) throw 'Transcription error ${resp.statusCode}: $text';
+    if (resp.statusCode >= 300) {
+      throw VoiceApiException(
+          'Transcription error ${resp.statusCode} (audio may be unsupported by ${cfg.name}): '
+          '${text.length > 200 ? text.substring(0, 200) : text}', resp.statusCode);
+    }
     transcript = (jsonDecode(text) as Map)['text'].toString();
   } finally {
     client.close();
@@ -180,8 +322,7 @@ Future<List<VoiceParse>> transcribeWithApi(AppState s, File audio) async {
   return voiceParsesFromJson(parsed, s);
 }
 
-Future<String> testVoiceApi(AppState s) async {
-  final cfg = voiceApiConfig(s);
+Future<String> testVoiceProfile(VoiceApiProfile cfg) async {
   if (!cfg.ready) throw 'Enter an API key first.';
   final base = cfg.baseUrl.replaceAll(RegExp(r'/$'), '');
   if (cfg.provider == 'gemini') {
@@ -193,14 +334,14 @@ Future<String> testVoiceApi(AppState s) async {
         {'Authorization': 'Bearer ${cfg.apiKey}'},
         {'model': cfg.model, 'messages': [{'role': 'user', 'content': 'Reply with OK'}], 'max_tokens': 5});
   }
-  return 'Connection OK (${cfg.model})';
+  return 'Connection OK (${cfg.name} · ${cfg.model})';
 }
 
 Future<void> startVoiceEntry(BuildContext context, AppState state) async {
-  if (!voiceApiConfig(state).ready) {
+  if (!voiceApiReady(state)) {
     final go = await showDialog<bool>(context: context, builder: (_) => AlertDialog(
       title: const Text('Voice API not set up'),
-      content: const Text('Add your Gemini or OpenAI-compatible API key in '
+      content: const Text('Add a Gemini, Grok, OpenRouter or other API key in '
           'Settings > Voice API, then speak Bangla or English and the AI '
           'fills the expense for you.'),
       actions: [
@@ -232,6 +373,7 @@ class _RecordSheet extends StatefulWidget {
 class _RecordSheetState extends State<_RecordSheet> {
   bool recording = false, busy = false;
   String? error;
+  String statusText = 'Asking AI…';
   int seconds = 0;
   Timer? timer;
   String? path;
@@ -254,8 +396,14 @@ class _RecordSheetState extends State<_RecordSheet> {
       setState(() { recording = false; busy = true; });
       try {
         await _recChannel.invokeMethod('stop');
-        final parses = await transcribeWithApi(widget.state, File(path!));
-        if (mounted) Navigator.pop(context, parses);
+        final (parses, used) = await transcribeWithFailover(
+            loadVoiceProfiles(widget.state),
+            (prof) => transcribeWithProfile(widget.state, File(path!), prof),
+            onStatus: (msg) { if (mounted) setState(() => statusText = msg); });
+        if (mounted) {
+          setState(() => statusText = 'Done via ${used.name}');
+          Navigator.pop(context, parses);
+        }
       } catch (e) {
         if (mounted) setState(() { busy = false; error = '$e'; });
       }
@@ -271,7 +419,7 @@ class _RecordSheetState extends State<_RecordSheet> {
   @override Widget build(BuildContext context) => Padding(
     padding: EdgeInsets.fromLTRB(24, 24, 24, 24 + MediaQuery.of(context).padding.bottom),
     child: Column(mainAxisSize: MainAxisSize.min, children: [
-      Text(busy ? 'Asking AI…' : recording ? 'Listening… $seconds s' : 'Tap mic and speak',
+      Text(busy ? statusText : recording ? 'Listening… $seconds s' : 'Tap mic and speak',
           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
       const SizedBox(height: 8),
       Text('Bangla or English, one or many: "rickshaw 50, biryani 30, cha 20 taka". '
@@ -297,7 +445,8 @@ class _RecordSheetState extends State<_RecordSheet> {
     ]));
 }
 
-/// Settings > Voice API (v1.0.17).
+/// Settings > Voice API (v1.0.20): ordered API profiles with
+/// auto-switch when one hits its limit or fails.
 class VoiceApiPage extends StatefulWidget {
   final AppState state;
   const VoiceApiPage(this.state, {super.key});
@@ -305,48 +454,146 @@ class VoiceApiPage extends StatefulWidget {
 }
 
 class _VoiceApiPageState extends State<VoiceApiPage> {
+  late List<VoiceApiProfile> profiles;
+  @override void initState() {
+    super.initState();
+    profiles = loadVoiceProfiles(widget.state);
+  }
+
+  Future<void> _persist() => saveVoiceProfiles(widget.state, profiles);
+
+  Future<void> _add() async {
+    final provider = await showModalBottomSheet<String>(
+      context: context,
+      builder: (_) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Padding(padding: EdgeInsets.all(18),
+            child: Text('Add API profile', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600))),
+        for (final e in voiceProviderPresets.entries)
+          ListTile(title: Text(e.value.label), subtitle: Text(e.value.note),
+              onTap: () => Navigator.pop(context, e.key)),
+        const SizedBox(height: 12),
+      ])));
+    if (provider == null || !mounted) return;
+    final prof = newVoiceProfile(provider);
+    final saved = await Navigator.push<bool>(context,
+        MaterialPageRoute(builder: (_) => _VoiceProfileEditPage(widget.state, prof)));
+    if (saved == true) {
+      setState(() => profiles = [...profiles, prof]);
+      await _persist();
+    }
+  }
+
+  Future<void> _edit(int i) async {
+    final saved = await Navigator.push<bool>(context,
+        MaterialPageRoute(builder: (_) => _VoiceProfileEditPage(widget.state, profiles[i])));
+    if (saved == true && mounted) {
+      setState(() {});
+      await _persist();
+    }
+  }
+
+  @override Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Voice API')),
+    floatingActionButton: FloatingActionButton.extended(
+        onPressed: _add, icon: const Icon(Icons.add), label: const Text('Add API')),
+    body: ListView(padding: const EdgeInsets.fromLTRB(18, 12, 18, 96), children: [
+      const Text('Speak Bangla or English; the AI fills description, amount, '
+          'category and account. You always check before saving.\n\n'
+          'Profiles are tried top to bottom. If one hits its limit '
+          '(quota, rate limit, auth or server error), the app automatically '
+          'switches to the next. Keys stay on this phone.',
+          style: TextStyle(height: 1.45)),
+      const SizedBox(height: 18),
+      for (int i = 0; i < profiles.length; i++) ...[
+        Card(child: ListTile(
+          leading: CircleAvatar(child: Text('${i + 1}')),
+          title: Text(profiles[i].name),
+          subtitle: Text('${profiles[i].providerLabel} · ${profiles[i].model}'
+              '${profiles[i].ready ? '' : ' · no key'}'),
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            IconButton(icon: const Icon(Icons.arrow_upward), tooltip: 'Higher priority',
+                onPressed: i == 0 ? null : () async {
+                  setState(() { final e = profiles.removeAt(i); profiles.insert(i - 1, e); });
+                  await _persist();
+                }),
+            IconButton(icon: const Icon(Icons.arrow_downward), tooltip: 'Lower priority',
+                onPressed: i == profiles.length - 1 ? null : () async {
+                  setState(() { final e = profiles.removeAt(i); profiles.insert(i + 1, e); });
+                  await _persist();
+                }),
+            IconButton(icon: const Icon(Icons.delete_outline), tooltip: 'Delete',
+                onPressed: profiles.length == 1 ? null : () async {
+                  setState(() => profiles.removeAt(i));
+                  await _persist();
+                }),
+          ]),
+          onTap: () => _edit(i),
+        )),
+        const SizedBox(height: 10),
+      ],
+      Text('Tip: put a free Gemini key first and Grok/OpenRouter second. '
+          'When Gemini quota ends, voice keeps working through the next API.',
+          style: TextStyle(height: 1.4, color: xMuted(context))),
+    ]));
+}
+
+class _VoiceProfileEditPage extends StatefulWidget {
+  final AppState state;
+  final VoiceApiProfile profile;
+  const _VoiceProfileEditPage(this.state, this.profile);
+  @override State<_VoiceProfileEditPage> createState() => _EditState();
+}
+
+class _EditState extends State<_VoiceProfileEditPage> {
   late String provider;
-  late final TextEditingController keyC, baseC, modelC;
+  late final TextEditingController nameC, keyC, baseC, modelC;
   bool showKey = false, testing = false;
   String? status;
 
   @override void initState() {
     super.initState();
-    final c = voiceApiConfig(widget.state);
+    final c = widget.profile;
     provider = c.provider;
+    nameC = TextEditingController(text: c.name);
     keyC = TextEditingController(text: c.apiKey);
     baseC = TextEditingController(text: c.baseUrl);
     modelC = TextEditingController(text: c.model);
   }
 
-  Future<void> _save() async {
-    final p = widget.state.prefs;
-    await p?.setString('voice_api_provider', provider);
-    await p?.setString('voice_api_key', keyC.text.trim());
-    await p?.setString('voice_api_base', baseC.text.trim());
-    await p?.setString('voice_api_model', modelC.text.trim());
-    widget.state.refresh();
-  }
+  VoiceApiProfile _collect() => widget.profile
+    ..name = nameC.text.trim().isEmpty ? voiceProviderPresets[provider]!.label : nameC.text.trim()
+    ..provider = provider
+    ..apiKey = keyC.text.trim()
+    ..baseUrl = baseC.text.trim()
+    ..model = modelC.text.trim();
 
   void _provider(String v) => setState(() {
         provider = v;
-        baseC.text = v == 'gemini'
-            ? 'https://generativelanguage.googleapis.com/v1beta'
-            : 'https://api.openai.com/v1';
-        modelC.text = v == 'gemini' ? 'gemini-2.5-flash' : 'gpt-4o-mini';
+        final preset = voiceProviderPresets[v]!;
+        baseC.text = preset.baseUrl;
+        modelC.text = preset.model;
+        if (nameC.text.trim().isEmpty ||
+            voiceProviderPresets.values.any((e) => e.label == nameC.text.trim())) {
+          nameC.text = preset.label;
+        }
       });
 
   @override Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Voice API')),
+    appBar: AppBar(title: const Text('API profile')),
     body: ListView(padding: const EdgeInsets.fromLTRB(18, 12, 18, 24), children: [
-      const Text('Speak Bangla or English; the AI fills description, amount, '
-          'category and account. You always check before saving. '
-          'Your key stays on this phone and is sent only to the provider below.',
-          style: TextStyle(height: 1.45)),
-      const SizedBox(height: 18),
-      SegmentedPill(options: const [('gemini', 'Gemini'), ('openai', 'OpenAI-compatible')],
-          selected: provider, onChanged: _provider),
-      const SizedBox(height: 18),
+      DropdownButtonFormField<String>(
+        value: provider,
+        decoration: const InputDecoration(labelText: 'Provider', border: OutlineInputBorder()),
+        items: [for (final e in voiceProviderPresets.entries)
+          DropdownMenuItem(value: e.key, child: Text(e.value.label))],
+        onChanged: (v) { if (v != null) _provider(v); }),
+      const SizedBox(height: 8),
+      Text(voiceProviderPresets[provider]!.note,
+          style: TextStyle(fontSize: 13, height: 1.4, color: xMuted(context))),
+      const SizedBox(height: 16),
+      TextField(controller: nameC,
+          decoration: const InputDecoration(labelText: 'Name', border: OutlineInputBorder())),
+      const SizedBox(height: 14),
       TextField(controller: keyC, obscureText: !showKey,
           decoration: InputDecoration(labelText: 'API key', border: const OutlineInputBorder(),
               suffixIcon: IconButton(
@@ -357,24 +604,19 @@ class _VoiceApiPageState extends State<VoiceApiPage> {
           decoration: const InputDecoration(labelText: 'Base URL', border: OutlineInputBorder())),
       const SizedBox(height: 14),
       TextField(controller: modelC,
-          decoration: InputDecoration(
-              labelText: provider == 'gemini' ? 'Model' : 'Chat model (transcription: whisper-1)',
-              border: const OutlineInputBorder())),
+          decoration: const InputDecoration(labelText: 'Model', border: OutlineInputBorder())),
       if (status != null) Padding(padding: const EdgeInsets.only(top: 14),
           child: Text(status!, style: TextStyle(height: 1.4,
               color: status!.startsWith('Connection OK')
                   ? const Color(0xFF7BD88F) : const Color(0xFFFF8A80)))),
       const SizedBox(height: 20),
-      FilledButton(onPressed: () async {
-        await _save();
-        if (mounted) setState(() => status = 'Saved.');
-      }, child: const Text('Save')),
+      FilledButton(onPressed: () { _collect(); Navigator.pop(context, true); },
+          child: const Text('Save')),
       const SizedBox(height: 10),
       OutlinedButton(onPressed: testing ? null : () async {
         setState(() { testing = true; status = null; });
-        await _save();
         try {
-          final r = await testVoiceApi(widget.state);
+          final r = await testVoiceProfile(_collect());
           if (mounted) setState(() => status = r);
         } catch (e) {
           if (mounted) setState(() => status = '$e');

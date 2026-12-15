@@ -51,5 +51,41 @@ void main() {
       expect(r.length, 1);
       expect(r.first.amount, 50);
     });
+
+    test('failover: quota on first switches to second', () async {
+      final a = newVoiceProfile('gemini')..apiKey = 'k1';
+      final b = newVoiceProfile('grok')..apiKey = 'k2';
+      final tried = <String>[];
+      final (r, used) = await transcribeWithFailover([a, b], (prof) async {
+        tried.add(prof.provider);
+        if (prof.provider == 'gemini') {
+          throw VoiceApiException('API error 429: quota exceeded', 429);
+        }
+        return [const VoiceParse(raw: 'cha 20', amount: 20, type: 'expense',
+            categoryName: 'Food', accountName: null, description: 'Tea')];
+      });
+      expect(tried, ['gemini', 'grok']);
+      expect(used.provider, 'grok');
+      expect(r.first.amount, 20);
+    });
+
+    test('failover: all fail gives summary, keyless skipped', () async {
+      final a = newVoiceProfile('gemini');
+      final b = newVoiceProfile('openrouter')..apiKey = 'k';
+      expect(
+          () => transcribeWithFailover([a, b],
+              (prof) async => throw VoiceApiException('API error 401', 401)),
+          throwsA(predicate((e) =>
+              e.toString().contains('All 1 API failed') &&
+              e.toString().contains('OpenRouter'))));
+    });
+
+    test('presets: grok and openrouter base urls', () {
+      expect(voiceProviderPresets['grok']!.baseUrl, 'https://api.x.ai/v1');
+      expect(voiceProviderPresets['openrouter']!.baseUrl,
+          'https://openrouter.ai/api/v1');
+      expect(isFailoverError(VoiceApiException('x', 429)), isTrue);
+      expect(isFailoverError(VoiceApiException('x', 503)), isTrue);
+    });
   });
 }

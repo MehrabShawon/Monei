@@ -190,3 +190,8 @@ Every modification gets a new version: bump `version:` in
 
 ## v1.0.19
 - Widget visual redesign (card layout, vector mic/category icons).
+
+## v1.0.20
+- Widget fills its size evenly, no blank space (remove/re-add widget once).
+- Voice API: multiple profiles (Gemini, OpenAI, Grok/xAI, OpenRouter, custom)
+  in priority order with automatic switching when a key hits its limit.

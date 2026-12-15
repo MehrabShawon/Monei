@@ -857,3 +857,15 @@ errors/warnings. Novoice only.
 
 ## v1.0.19
 - Widget redesign: navy 24dp card, periwinkle circular mic with vector icon (no emoji), rounded-rectangle Add expense/income buttons (no stretched ovals), Food/Rickshaw chips with category vector icons.
+
+## v1.0.20 (2026-12-14)
+- Widget: rows/buttons use layout_weight so content fills the widget
+  evenly at any height (no blank bottom); minHeight 176dp,
+  targetCellHeight 2, maxResizeHeight 220dp. Remove/re-add existing
+  widget if launcher kept the old tall size.
+- Voice API profiles: ordered list (add/edit/delete/reorder) with
+  presets Gemini, OpenAI, Grok/xAI (api.x.ai/v1), OpenRouter
+  (openrouter.ai/api/v1, audio inline, needs audio-capable model),
+  Custom OpenAI-compatible. Auto-switch on 401/403/404/408/429/5xx/
+  network/timeout/quota; UI shows which API is used; all-fail summary.
+  Old single config migrates to profile 1. Tests 74/74.
