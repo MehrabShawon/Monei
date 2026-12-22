@@ -91,7 +91,7 @@ class HomeShell extends StatefulWidget {
 }
 class _HomeShellState extends State<HomeShell> {
   int index = 0;
-  static const _widgetChannel = MethodChannel('com.shawon.xpense/widget');
+  static const _widgetChannel = MethodChannel('com.shawon.monei/widget');
   @override void initState() {
     super.initState();
     _widgetChannel.setMethodCallHandler((call) async {

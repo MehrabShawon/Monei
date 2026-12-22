@@ -2,7 +2,7 @@ import 'dart:io';
 
 /// Local auto backup (v1.0.5, Shawon Dec 14): every day at 11:55 PM the
 /// Isar DB file is copied to the app external-files folder
-/// (Android/data/com.shawon.xpense/files/Monei backups/). Every daily
+/// (Android/data/com.shawon.monei/files/Monei backups/). Every daily
 /// file is kept indefinitely (Shawon, Dec 14: no auto deletion; he
 /// deletes manually if wanted). No cloud/Drive. Scheduling is native
 /// (AlarmManager + BroadcastReceiver, see AutoBackup.kt); this file holds
@@ -13,11 +13,11 @@ const autoBackupHour = 23;
 const autoBackupMinute = 55;
 
 final _autoBackupNameRe =
-    RegExp(r'^xpense-auto-backup-(\d{4}-\d{2}-\d{2})\.isar$');
+    RegExp(r'^(?:monei|xpense)-auto-backup-(\d{4}-\d{2}-\d{2})\.isar$');
 
 String autoBackupFileName(DateTime day) {
   String two(int v) => v.toString().padLeft(2, '0');
-  return 'xpense-auto-backup-${day.year}-${two(day.month)}-${two(day.day)}.isar';
+  return 'monei-auto-backup-${day.year}-${two(day.month)}-${two(day.day)}.isar';
 }
 
 bool isAutoBackupFileName(String name) => _autoBackupNameRe.hasMatch(name);

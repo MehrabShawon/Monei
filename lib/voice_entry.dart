@@ -16,7 +16,7 @@ import 'widgets.dart';
 /// and opens the confirm screen. Old on-device speech recognition is
 /// gone entirely. Never auto-saves.
 const bool voiceEnabled = true;
-const _recChannel = MethodChannel('com.shawon.xpense/voice');
+const _recChannel = MethodChannel('com.shawon.monei/voice');
 
 
 /// One API profile (v1.0.20). Profiles are tried in list order;

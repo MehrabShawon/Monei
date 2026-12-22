@@ -223,7 +223,7 @@ class AppState extends ChangeNotifier {
   }
 
   static const _autoBackupChannel =
-      MethodChannel('com.shawon.xpense/auto_backup');
+      MethodChannel('com.shawon.monei/auto_backup');
 
   Future<Directory> autoBackupDir() async {
     final ext = await getExternalStorageDirectory() ??
@@ -370,6 +370,16 @@ class AppState extends ChangeNotifier {
     return d;
   }
 
+  /// Open the DB, reusing the live instance if it is already open.
+  /// Isar.open on an already-open name throws "Instance has already
+  /// been opened" (JSON restore bug, v1.0.2): restore imported into
+  /// the open instance, then init() tried to open it again.
+  static Future<Isar> openDb(Directory dir) async {
+    final existing = Isar.getInstance('xpense-db');
+    if (existing != null && existing.isOpen) return existing;
+    return Isar.open(kSchemas, directory: dir.path, name: 'xpense-db');
+  }
+
   Future<void> init() async {
     // Perf (v1.0.11): prefs + db dir in parallel; auto-backup setup
     // and stale-pref cleanup deferred until after first frame data.
@@ -379,7 +389,7 @@ class AppState extends ChangeNotifier {
     ]);
     prefs = results[0] as SharedPreferences;
     final dir = results[1] as Directory;
-    isar = await Isar.open(kSchemas, directory: dir.path, name: 'xpense-db');
+    isar = await openDb(dir);
     await reload();
     loaded = true;
     notifyListeners();

@@ -73,4 +73,34 @@ void main() {
     expect(await snapshot(isar2), before);
     await isar2.close();
   });
+
+  test('JSON restore into already-open instance does not throw (v1.0.2 bug)',
+      () async {
+    final src = File('/home/hatch/workspace/your_files/xpense-merged-08_Nov_2026.isar');
+    final dir = Directory('${tmp.path}/live')..createSync(recursive: true);
+    await src.copy('${dir.path}/xpense-db.isar');
+    final live = await AppState.openDb(dir);
+    final before = await snapshot(live);
+    final users = await live.users.where().findAll();
+    final json = JsonBackup.encodeToString(
+      accounts: await live.accounts.where().findAll(),
+      categories: await live.categorys.where().findAll(),
+      transactions: await live.transactions.where().findAll(),
+      transfers: await live.transfers.where().findAll(),
+      budgets: await live.budgets.where().findAll(),
+      user: users.isEmpty ? null : users.first,
+    );
+    // Restore flow: import into the open instance, then re-open via
+    // openDb (what init does) — must reuse, never throw
+    // "Instance has already been opened". Restore twice for safety.
+    JsonBackup.importInto(live, json);
+    expect(identical(await AppState.openDb(dir), live), isTrue);
+    JsonBackup.importInto(live, json);
+    expect(await snapshot(live), before);
+    await live.close();
+    // After close, openDb opens fresh again.
+    final reopened = await AppState.openDb(dir);
+    expect(await snapshot(reopened), before);
+    await reopened.close();
+  });
 }
