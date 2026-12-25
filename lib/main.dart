@@ -1,5 +1,11 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:isar_community/isar.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'auto_backup.dart';
+import 'json_backup.dart';
+import 'models.dart';
 import 'voice_entry.dart';
 import 'pages_accounts.dart';
 import 'pages_home.dart';
@@ -8,6 +14,50 @@ import 'pages_settings.dart';
 import 'state.dart';
 import 'icons.dart';
 import 'widgets.dart';
+
+/// Headless entrypoint for the nightly 11:55 PM auto backup (v1.0.4).
+/// Started by AutoBackupService (foreground service) from the alarm
+/// receiver, app closed or open. Writes the same JSON as manual
+/// Create JSON backup. Paths come from prefs saved by the UI, so no
+/// path_provider is needed in the background engine. On any failure
+/// it simply exits; the Dart catch-up on next app open retries and
+/// names the file for the missed slot. Never deletes old backups.
+@pragma('vm:entry-point')
+Future<void> autoBackupMain() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  const channel = MethodChannel('com.shawon.monei/auto_backup_bg');
+  Isar? db;
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    if (!(prefs.getBool('feat_auto_backup') ?? true)) return;
+    final dbPath = prefs.getString('auto_backup_db_path');
+    final destPath = prefs.getString('auto_backup_dir');
+    if (dbPath == null || destPath == null) return;
+    if (!await File(dbPath).exists()) return;
+    final dbDir = File(dbPath).parent;
+    db = Isar.getInstance('xpense-db') ??
+        await Isar.open(kSchemas, directory: dbDir.path, name: 'xpense-db');
+    final users = await db.users.where().findAll();
+    final text = JsonBackup.encodeToString(
+      accounts: await db.accounts.where().findAll(),
+      categories: await db.categorys.where().findAll(),
+      transactions: await db.transactions.where().findAll(),
+      transfers: await db.transfers.where().findAll(),
+      budgets: await db.budgets.where().findAll(),
+      user: users.isEmpty ? null : users.first,
+    );
+    JsonBackup.decodeAndValidate(text);
+    final now = DateTime.now();
+    await performAutoBackup(
+        jsonText: text, destDir: Directory(destPath), day: now);
+    await prefs.setInt('last_auto_backup_ms', now.millisecondsSinceEpoch);
+  } catch (_) {
+    // Best effort; catch-up on next app open covers a missed slot.
+  } finally {
+    try { await channel.invokeMethod('done'); } catch (_) {}
+  }
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();

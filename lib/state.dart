@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'auto_backup.dart';
+import 'json_backup.dart';
 import 'package:isar_community/isar.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -262,15 +263,21 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Catch-up / in-app auto backup: same JSON serializer as manual
+  /// Create JSON backup, named for the missed 11:55 PM slot's date.
   Future<void> runAutoBackupNow() async {
     try {
-      final db = await dbDir();
-      final src = File('${db.path}/xpense-db.isar');
-      if (!await src.exists()) return;
+      final now = DateTime.now();
+      final text = JsonBackup.encodeToString(
+        accounts: accounts, categories: categories,
+        transactions: transactions, transfers: transfers,
+        budgets: budgets, user: user);
       await performAutoBackup(
-          dbFile: src, destDir: await autoBackupDir(), now: DateTime.now());
+          jsonText: text,
+          destDir: await autoBackupDir(),
+          day: lastAutoBackupSlot(now));
       await prefs?.setInt(
-          'last_auto_backup_ms', DateTime.now().millisecondsSinceEpoch);
+          'last_auto_backup_ms', now.millisecondsSinceEpoch);
     } catch (_) {/* never block app start on a backup failure */}
   }
 

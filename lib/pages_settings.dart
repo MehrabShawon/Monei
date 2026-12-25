@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'icons.dart';
 import 'json_backup.dart';
+import 'isar_restore.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
@@ -347,46 +348,57 @@ class _BackupState extends State<BackupRestorePage> {
     } catch (e) { if (mounted) snack(context, 'JSON backup failed: $e'); }
     if (mounted) setState(() => busy = false);
   }
-  Future<void> restoreJson() async {
+  Future<void> restoreBackup() async {
     final result = await FilePicker.platform.pickFiles(type: FileType.any);
     if (result == null || result.files.single.path == null) return;
     final path = result.files.single.path!;
-    if (!path.toLowerCase().endsWith('.json')) {
-      if (mounted) snack(context, 'Invalid file. Please choose the file with .json extension');
+    final lower = path.toLowerCase();
+    final isJson = lower.endsWith('.json');
+    final isIsar = lower.endsWith('.isar');
+    if (!isJson && !isIsar) {
+      if (mounted) snack(context,
+          'Invalid file. Please choose a .json or .isar backup file');
       return;
     }
+    // Validate fully before touching current data. .isar files are
+    // opened on a temp copy and converted to the same JSON format.
     String text;
     try {
-      text = await File(path).readAsString();
-      JsonBackup.decodeAndValidate(text); // reject corrupt files untouched
+      if (isJson) {
+        text = await File(path).readAsString();
+        JsonBackup.decodeAndValidate(text);
+      } else {
+        text = await isarBackupToJson(File(path));
+      }
     } catch (e) {
-      if (mounted) snack(context, 'Invalid JSON backup: $e');
+      if (mounted) snack(context, 'Invalid backup file: $e');
       return;
     }
     if (!mounted) return;
-    if (!await confirmDialog(context, 'Restore JSON backup',
-        'This will replace all current data with the JSON backup file.')) return;
+    if (!await confirmDialog(context, 'Restore backup',
+        'This will replace all current data with the backup file. '
+        'Tip: create a JSON backup first if current data matters.')) return;
     setState(() => busy = true);
     try {
       JsonBackup.importInto(widget.state.isar!, text);
       // Reload in place: init() would re-open the live Isar instance
       // and throw "Instance has already been opened" (v1.0.2 bug).
       await widget.state.reload();
-      if (mounted) snack(context, 'Data restored from JSON backup.');
-    } catch (e) { if (mounted) snack(context, 'JSON restore failed: $e'); }
+      if (mounted) snack(context, 'Data restored from backup.');
+    } catch (e) { if (mounted) snack(context, 'Restore failed: $e'); }
     if (mounted) setState(() => busy = false);
   }
   @override Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Backup & restore')),
     body: ListView(padding: const EdgeInsets.fromLTRB(18, 14, 18, 24), children: [
-      Text('Save a JSON backup file of your data (accounts, transactions, budgets and categories) to your device. You can restore the data when you reinstall Monei.',
+      Text('Save a JSON backup file of your data (accounts, transactions, budgets and categories) to your device. Restore accepts a JSON backup or an .isar backup file. Auto backup also writes JSON every night at 11:55 PM to Android/data/com.shawon.monei/files/Monei backups.',
           style: TextStyle(fontSize: 15, height: 1.45, color: xMuted(context))),
       const SizedBox(height: 21),
       const Text('JSON backup (full data, readable file)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
       const SizedBox(height: 10),
       FormButton(busy ? 'Please wait' : 'Create JSON backup', busy ? null : backupJson),
       const SizedBox(height: 10),
-      FormButton('Restore from JSON backup', busy ? null : restoreJson),
+      FormButton('Restore from backup (JSON or .isar)', busy ? null : restoreBackup),
       if (widget.state.user?.lastBackup != null)
         Padding(padding: const EdgeInsets.only(top: 18),
           child: Text('Last backup: ${dateLabel(widget.state.user!.lastBackup!)} ${timeLabel(widget.state.user!.lastBackup!)}',

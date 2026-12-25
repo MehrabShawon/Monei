@@ -38,8 +38,9 @@ your data stays on your phone.
 
 ### Backup and data safety
 - Local database on-device (Isar), no cloud, no tracking
-- JSON full backup export/import (the only manual backup format): accounts, income/expense categories, transactions, transfers and budgets preserved exactly, with strict validation so corrupt files are rejected without touching existing data
-- Automatic daily internal safety backup at 11:55 PM to a local folder, with on/off toggle
+- JSON full backup export: accounts, income/expense categories, transactions, transfers and budgets preserved exactly, with strict validation so corrupt files are rejected without touching existing data
+- Restore accepts both JSON backups and .isar backup files (e.g. older auto-backups)
+- Automatic daily JSON auto-backup at 11:55 PM (monei-auto-backup-YYYY-MM-DD.json in Android/data/com.shawon.monei/files/Monei backups), restorable like a manual backup, with on/off toggle; if a night is missed it is written on next app open
 - Backups are never auto-deleted
 
 ### Voice API, your keys, your choice
@@ -60,6 +61,7 @@ your data stays on your phone.
 - Small, optimised arm64 release build
 
 ## Version history highlights
+- Monei v1.0.4: nightly auto-backup writes JSON; restore accepts JSON and .isar files
 - Monei v1.0.3: package renamed to com.shawon.monei, JSON-only backup, JSON restore fix
 - Monei v1.0.0: new name, original icon, redesigned interactive starting page, JSON full backup
 - Voice entry with Bangla/English parsing and confirm-before-save

@@ -6,17 +6,17 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import java.io.File
 import java.util.Calendar
 
 /**
- * Local auto backup (v1.0.5): copy the Isar DB file every day at
- * 11:55 PM local time into the app external-files folder
- * (Android/data/com.shawon.monei/files/Monei backups/). Every daily
- * file is kept indefinitely — no auto deletion (Shawon deletes manually
- * if wanted). No cloud. Dart (lib/auto_backup.dart) mirrors these rules for
- * the catch-up-on-open path; settings live in FlutterSharedPreferences
- * under the usual "flutter." prefix.
+ * Local auto backup: every day at 11:55 PM local time a JSON backup
+ * (monei-auto-backup-YYYY-MM-DD.json, same format as manual Create
+ * JSON backup) is written into the app external-files folder
+ * (Android/data/com.shawon.monei/files/Monei backups/) by the headless
+ * Dart entrypoint in AutoBackupService. Every daily file is kept
+ * indefinitely — no auto deletion. No cloud. If the service cannot
+ * start, the Dart catch-up on next app open writes the missed slot's
+ * JSON. Settings live in FlutterSharedPreferences ("flutter." prefix).
  */
 object AutoBackup {
     private const val PREFS = "FlutterSharedPreferences"
@@ -74,42 +74,25 @@ object AutoBackup {
         am.cancel(pendingIntent(context))
     }
 
-    /** Copy the DB file to today's auto-backup name. Never deletes. */
-    fun runBackup(context: Context) {
-        if (!isEnabled(context)) return
-        val p = prefs(context)
-        val dbPath = p.getString("flutter.auto_backup_db_path", null)
-            ?: File(context.filesDir.parentFile, "app_flutter/db/xpense-db.isar").path
-        val destDirPath = p.getString("flutter.auto_backup_dir", null)
-            ?: File(context.getExternalFilesDir(null), "Monei backups").path
-        val src = File(dbPath)
-        if (!src.exists()) return
-        val destDir = File(destDirPath)
-        destDir.mkdirs()
-        val cal = Calendar.getInstance()
-        val name = "monei-auto-backup-%04d-%02d-%02d.isar".format(
-            cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1,
-            cal.get(Calendar.DAY_OF_MONTH))
-        src.copyTo(File(destDir, name), overwrite = true)
-        p.edit()
-            .putLong("flutter.last_auto_backup_ms", System.currentTimeMillis())
-            .apply()
-    }
 }
 
 class AutoBackupReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        val pending = goAsync()
-        Thread {
-            try {
-                AutoBackup.runBackup(context)
-            } catch (_: Exception) {
-                // Best effort; Dart catch-up on next app open retries.
-            } finally {
-                AutoBackup.schedule(context) // next night
-                pending.finish()
+        try {
+            if (AutoBackup.isEnabled(context)) {
+                val svc = Intent(context, AutoBackupService::class.java)
+                if (Build.VERSION.SDK_INT >= 26) {
+                    context.startForegroundService(svc)
+                } else {
+                    context.startService(svc)
+                }
             }
-        }.start()
+        } catch (_: Exception) {
+            // Background start refused: Dart catch-up on next app open
+            // writes the missed slot's JSON backup.
+        } finally {
+            AutoBackup.schedule(context) // next night
+        }
     }
 }
 

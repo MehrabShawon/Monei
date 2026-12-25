@@ -6,11 +6,12 @@ import 'package:monei/auto_backup.dart';
 void main() {
   test('auto backup naming', () {
     expect(autoBackupFileName(DateTime(2026, 12, 14)),
-        'monei-auto-backup-2026-12-14.isar');
+        'monei-auto-backup-2026-12-14.json');
     expect(autoBackupFileName(DateTime(2027, 1, 5)),
-        'monei-auto-backup-2027-01-05.isar');
-    expect(isAutoBackupFileName('monei-auto-backup-2026-12-14.isar'), isTrue);
-    expect(isAutoBackupFileName('xpense-backup-14_Dec_2026.isar'), isFalse);
+        'monei-auto-backup-2027-01-05.json');
+    expect(isAutoBackupFileName('monei-auto-backup-2026-12-14.json'), isTrue);
+    expect(isAutoBackupFileName('monei-auto-backup-2026-12-14.isar'), isTrue); // old files still recognised
+    expect(isAutoBackupFileName('xpense-backup-14_Dec_2026.json'), isFalse);
     expect(isAutoBackupFileName('monei-auto-backup-2026-12-14.isar.tmp'),
         isFalse);
   });
@@ -35,43 +36,36 @@ void main() {
     expect(autoBackupDue(DateTime(2026, 12, 14, 8, 0), now), isFalse);
   });
 
-  test('perform keeps every daily backup, nothing auto-deleted', () async {
-    final tmp = await Directory.systemTemp.createTemp('xpense-autobk');
+  test('perform writes JSON, keeps every daily backup, nothing deleted',
+      () async {
+    final tmp = await Directory.systemTemp.createTemp('monei-autobk');
     addTearDown(() => tmp.delete(recursive: true));
-    final db = File('${tmp.path}/xpense-db.isar')
-      ..writeAsStringSync('db-bytes');
     final dest = Directory('${tmp.path}/Monei backups');
-    // 9 existing daily backups Dec 1..9 plus an unrelated file.
     await dest.create(recursive: true);
     for (var d = 1; d <= 9; d++) {
       File('${dest.path}/${autoBackupFileName(DateTime(2026, 12, d))}')
           .writeAsStringSync('old$d');
     }
+    // An old .isar auto-backup must be left untouched.
+    File('${dest.path}/monei-auto-backup-2026-12-24.isar')
+        .writeAsStringSync('isar-bytes');
     File('${dest.path}/keep-me.txt').writeAsStringSync('x');
 
     final written = await performAutoBackup(
-        dbFile: db, destDir: dest, now: DateTime(2026, 12, 14, 23, 55));
-    expect(written.path, endsWith('monei-auto-backup-2026-12-14.isar'));
-    expect(await written.readAsString(), 'db-bytes');
+        jsonText: '{"format":1}',
+        destDir: dest,
+        day: DateTime(2026, 12, 25));
+    expect(written.path, endsWith('monei-auto-backup-2026-12-25.json'));
+    expect(await written.readAsString(), '{"format":1}');
+    expect(File('${written.path}.tmp').existsSync(), isFalse);
 
     final names = dest
         .listSync()
         .map((e) => e.uri.pathSegments.last)
         .toList()
       ..sort();
-    // All 9 old backups + the new one remain; nothing is pruned.
-    expect(names, [
-      'keep-me.txt',
-      'monei-auto-backup-2026-12-01.isar',
-      'monei-auto-backup-2026-12-02.isar',
-      'monei-auto-backup-2026-12-03.isar',
-      'monei-auto-backup-2026-12-04.isar',
-      'monei-auto-backup-2026-12-05.isar',
-      'monei-auto-backup-2026-12-06.isar',
-      'monei-auto-backup-2026-12-07.isar',
-      'monei-auto-backup-2026-12-08.isar',
-      'monei-auto-backup-2026-12-09.isar',
-      'monei-auto-backup-2026-12-14.isar',
-    ]);
+    expect(names.length, 12); // 9 old + isar + keep-me + new json
+    expect(names, contains('monei-auto-backup-2026-12-24.isar'));
+    expect(names, contains('monei-auto-backup-2026-12-25.json'));
   });
 }

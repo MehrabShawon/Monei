@@ -7,6 +7,10 @@
          alarm when granted (inexact fallback otherwise). -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+    <!-- Nightly JSON auto backup foreground service (v1.0.4). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
         android:label="Monei"
         android:name="${applicationName}"
@@ -41,6 +45,10 @@
             <meta-data android:name="android.appwidget.provider"
                 android:resource="@xml/widget_monei_info"/>
         </receiver>
+        <service
+            android:name=".AutoBackupService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <receiver
             android:name=".AutoBackupReceiver"
             android:exported="false" />
