@@ -42,11 +42,27 @@ android {
         }
     }
     lint { checkReleaseBuilds = false; abortOnError = false }
+    signingConfigs {
+        create("release") {
+            // Permanent release key, supplied via environment (GitHub Actions
+            // secrets). When env vars are absent (local dev), release falls
+            // back to debug signing below.
+            val keystorePath = System.getenv("KEYSTORE_PATH")
+            if (!keystorePath.isNullOrBlank()) {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (!System.getenv("KEYSTORE_PATH").isNullOrBlank()) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             // v1.0.12 size: R8 minify + resource shrink (plugins ship
             // consumer keep rules). Device-untested; phone is verdict.
             isMinifyEnabled = true
