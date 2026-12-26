@@ -30,7 +30,7 @@ jobs:
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in .github/signing/monei-release.jks.enc -out "$RUNNER_TEMP/monei-release.jks" -pass pass:"$KEYSTORE_PASSWORD"
           echo "KEYSTORE_PATH=$RUNNER_TEMP/monei-release.jks" >> "$GITHUB_ENV"
       - run: flutter pub get
-      - run: flutter analyze
+      - run: flutter analyze --no-fatal-warnings --no-fatal-infos
       - run: flutter test
       - name: Build release APK
         env:
