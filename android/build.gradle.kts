@@ -1,6 +1,5 @@
 allprojects {
     repositories {
-        maven { url = uri("file:///home/hatch/workspace/tools/local-maven/") }
         google()
         mavenCentral()
     }
@@ -20,7 +19,17 @@ subprojects {
     project.evaluationDependsOn(":app")
 }
 
+// Some plugins (e.g. file_picker) still compile against SDK 34 while their
+// dependencies require compileSdk 36+; align all modules on 36.
+subprojects {
+    afterEvaluate {
+        val androidExt = project.extensions.findByName("android")
+        if (androidExt is com.android.build.gradle.BaseExtension) {
+            androidExt.compileSdkVersion(36)
+        }
+    }
+}
+
 tasks.register<Delete>("clean") {
     delete(rootProject.layout.buildDirectory)
 }
-
