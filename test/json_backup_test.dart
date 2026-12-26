@@ -1,5 +1,5 @@
-import 'dart:ffi';
 import 'dart:io';
+import 'test_helpers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:isar_community/isar.dart';
 import 'package:monei/json_backup.dart';
@@ -33,14 +33,13 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory tmp;
   setUpAll(() async {
-    await Isar.initializeIsarCore(libraries: {
-      Abi.linuxX64: '/home/hatch/workspace/xpense-clone/test_libs/libisar.so'
-    });
+    await initIsarForTests();
     tmp = await Directory.systemTemp.createTemp('monei_json_test_');
   });
 
   test('JSON round-trip on copy of real backup is flawless', () async {
-    final src = File('/home/hatch/workspace/your_files/xpense-merged-08_Nov_2026.isar');
+    final src = realBackupFile;
+    if (!hasRealBackup) { markTestSkipped(realBackupSkipReason); return; }
     expect(await src.exists(), isTrue);
     final dir1 = Directory('${tmp.path}/src')..createSync(recursive: true);
     await src.copy('${dir1.path}/xpense-db.isar');
@@ -76,7 +75,8 @@ void main() {
 
   test('JSON restore into already-open instance does not throw (v1.0.2 bug)',
       () async {
-    final src = File('/home/hatch/workspace/your_files/xpense-merged-08_Nov_2026.isar');
+    final src = realBackupFile;
+    if (!hasRealBackup) { markTestSkipped(realBackupSkipReason); return; }
     final dir = Directory('${tmp.path}/live')..createSync(recursive: true);
     await src.copy('${dir.path}/xpense-db.isar');
     final live = await AppState.openDb(dir);

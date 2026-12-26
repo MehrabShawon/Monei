@@ -1,5 +1,5 @@
-import 'dart:ffi';
 import 'dart:io';
+import 'test_helpers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:isar_community/isar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -13,12 +13,13 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory tmp;
   setUpAll(() async {
-    await Isar.initializeIsarCore(libraries: {Abi.linuxX64: '/home/hatch/workspace/xpense-clone/test_libs/libisar.so'});
+    await initIsarForTests();
     tmp = await Directory.systemTemp.createTemp('xpense_test_');
   });
 
   test('import real merged backup', () async {
-    final src = File('/home/hatch/workspace/your_files/xpense-merged-08_Nov_2026.isar');
+    final src = realBackupFile;
+    if (!hasRealBackup) { markTestSkipped(realBackupSkipReason); return; }
     expect(await src.exists(), isTrue);
     final dir = Directory('${tmp.path}/import')..createSync(recursive: true);
     await src.copy('${dir.path}/xpense-db.isar');
@@ -259,7 +260,8 @@ void main() {
   });
 
   test('Transportaion rename migration on merged copy + merge case', () async {
-    final src = File('/home/hatch/workspace/your_files/xpense-merged-08_Nov_2026.isar');
+    final src = realBackupFile;
+    if (!hasRealBackup) { markTestSkipped(realBackupSkipReason); return; }
     final dir = Directory('${tmp.path}/rename')..createSync(recursive: true);
     await src.copy('${dir.path}/xpense-db.isar');
     final isar = await Isar.open(kSchemas, directory: dir.path, name: 'xpense-db');
@@ -314,7 +316,8 @@ void main() {
     for (final sc in seedCategories) {
       expect(svgIconName(sc.icon), isNotNull, reason: 'seed ${sc.name} icon ${sc.icon}');
     }
-    final src = File('/home/hatch/workspace/your_files/xpense-merged-08_Nov_2026.isar');
+    final src = realBackupFile;
+    if (!hasRealBackup) { markTestSkipped(realBackupSkipReason); return; }
     final dir = Directory('${tmp.path}/icons')..createSync(recursive: true);
     await src.copy('${dir.path}/xpense-db.isar');
     final isar = await Isar.open(kSchemas, directory: dir.path, name: 'xpense-db');

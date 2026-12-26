@@ -1,5 +1,5 @@
-import 'dart:ffi';
 import 'dart:io';
+import 'test_helpers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:isar_community/isar.dart';
 import 'package:monei/models.dart';
@@ -15,9 +15,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory tmp;
   setUpAll(() async {
-    await Isar.initializeIsarCore(libraries: {
-      Abi.linuxX64: '/home/hatch/workspace/xpense-clone/test_libs/libisar.so'
-    });
+    await initIsarForTests();
     tmp = await Directory.systemTemp.createTemp('xpense_delete_');
   });
 
@@ -76,7 +74,8 @@ void main() {
 
   test('delete one from real merged backup copy: 496 -> 495', () async {
     final src =
-        File('/home/hatch/workspace/your_files/xpense-merged-08_Nov_2026.isar');
+        realBackupFile;
+    if (!hasRealBackup) { markTestSkipped(realBackupSkipReason); return; }
     expect(await src.exists(), isTrue);
     final dir = Directory('${tmp.path}/real')..createSync(recursive: true);
     await src.copy('${dir.path}/xpense-db.isar');

@@ -48,3 +48,6 @@ app.*.map.json
 .widget_preview/
 BUILD-NOTES.md
 assets/fonts/
+
+# Downloaded by tests (Isar core)
+test_libs/

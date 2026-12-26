@@ -1,5 +1,5 @@
-import 'dart:ffi';
 import 'dart:io';
+import 'test_helpers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:isar_community/isar.dart';
 import 'package:monei/auto_backup.dart';
@@ -44,16 +44,15 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory tmp;
   setUpAll(() async {
-    await Isar.initializeIsarCore(libraries: {
-      Abi.linuxX64: '/home/hatch/workspace/xpense-clone/test_libs/libisar.so'
-    });
+    await initIsarForTests();
     tmp = await Directory.systemTemp.createTemp('monei_isar_restore_');
   });
 
   test('.isar restore + JSON auto-backup round-trip on real backup copy',
       () async {
     final src =
-        File('/home/hatch/workspace/your_files/xpense-merged-08_Nov_2026.isar');
+        realBackupFile;
+    if (!hasRealBackup) { markTestSkipped(realBackupSkipReason); return; }
     expect(await src.exists(), isTrue);
 
     // Ground truth from a copy opened directly.

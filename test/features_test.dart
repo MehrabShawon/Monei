@@ -1,4 +1,5 @@
 import 'dart:ffi' hide Size;
+import 'test_helpers.dart';
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -27,9 +28,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory tmp;
   setUpAll(() async {
-    await Isar.initializeIsarCore(libraries: {
-      Abi.linuxX64: '/home/hatch/workspace/xpense-clone/test_libs/libisar.so'
-    });
+    await initIsarForTests();
     tmp = await Directory.systemTemp.createTemp('xpense_feat_');
   });
 
